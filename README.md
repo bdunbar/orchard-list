@@ -34,4 +34,10 @@ The command checks the record ID and title and requests one note. Apple's saved 
 
 The [connector](connector/) contains our TypeScript sources and a small patch. [upstream](upstream) is a pinned Git submodule. Edit connector sources, then rebuild and test. The build replaces generated copies. Never develop in .engine. See [contribution notes](CONTRIBUTING.md) and [changes](CHANGELOG.md).
 
-The upstream code carries [Adam Coddington's MIT license](connector/LICENSE.icloud-md). Licensing for the original Orchard List additions is pending a maintainer decision. This project is independent of Apple and Tailscale.
+## License and credits
+
+Orchard List is released under the [MIT License](LICENSE).
+
+Our connector builds on [icloud-md](https://github.com/coddingtonbear/icloud-md) by Adam Coddington. Its code handles iCloud sign-in, note decoding and synchronization. We preserve [the original MIT notice](connector/LICENSE.icloud-md) and pin [the exact upstream revision](https://github.com/coddingtonbear/icloud-md/tree/dc39991c5870b24a540d40f4dd86b5e59795d5a7) in the Git submodule.
+
+This project is independent of Apple and Tailscale.
