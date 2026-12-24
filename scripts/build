@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+git submodule update --init --depth 1 upstream
+test "$(git rev-parse :upstream)" = "$(git -C upstream rev-parse HEAD)"
+mkdir -p .engine
+git -C upstream archive HEAD | tar -x -C .engine
+(cd .engine && patch -s -p1 < ../connector/native-checklists.patch)
+cp connector/*.ts .engine/src/
+cd .engine
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build

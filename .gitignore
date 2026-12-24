@@ -1,0 +1,15 @@
+/.engine/
+node_modules/
+dist/
+.env*
+*.key
+*.pem
+*.log
+*.har
+*.tgz
+*.sqlite*
+*.local.*
+config.json
+accounts/
+backups/
+*.session

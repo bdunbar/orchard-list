@@ -1,0 +1,117 @@
+diff --git a/src/commands/push.ts b/src/commands/push.ts
+index 4d23f63..003e7a5 100644
+--- a/src/commands/push.ts
++++ b/src/commands/push.ts
+@@ -2118,6 +2118,7 @@ export function prepareNoteTextUpdate(
+   replicaId: Uint8Array,
+   entry: CloneStateNoteEntry,
+   summary: PushSummary,
++  nativeChecklist = false,
+ ): NoteTextUpdate | undefined {
+   const textField = record.fields.TextDataEncrypted;
+   if (!textField || typeof textField.value !== "string") {
+@@ -2165,7 +2166,7 @@ export function prepareNoteTextUpdate(
+       return undefined;
+     }
+     const textChanged = applyTextEdit(doc, desired.text, { replicaId });
+-    const reconciled = reconcileNoteFormat(doc, desired.paragraphs, replicaId);
++    const reconciled = reconcileNoteFormat(doc, desired.paragraphs, replicaId, nativeChecklist);
+     if (!reconciled.ok) {
+       summary.refused.push(
+         `${entry.file}: ${reconciled.reason}. Run "icloud-md restore ${entry.file}" to discard your local edit.`,
+diff --git a/src/notes/formatReconcile.ts b/src/notes/formatReconcile.ts
+index 01a4944..50529dc 100644
+--- a/src/notes/formatReconcile.ts
++++ b/src/notes/formatReconcile.ts
+@@ -63,7 +63,7 @@ const KIND_TO_STYLE: Record<ParagraphKind, number> = {
+  * than guesses) if the document's current formatting can't be decoded or
+  * doesn't line up with the desired paragraphs.
+  */
+-export function reconcileNoteFormat(doc: NoteDocument, desired: readonly FormatParagraph[], replicaId: Uint8Array): ReconcileResult {
++export function reconcileNoteFormat(doc: NoteDocument, desired: readonly FormatParagraph[], replicaId: Uint8Array, nativeChecklist = false): ReconcileResult {
+   const current = decodeNoteFormat(doc.text, doc.attributeRuns);
+   if (current.status !== "ok") {
+     return { ok: false, reason: current.reason };
+@@ -116,10 +116,34 @@ export function reconcileNoteFormat(doc: NoteDocument, desired: readonly FormatP
+     }
+   }
+ 
++  // iPhone checklist paragraphs have an identity separate from the checkbox.
++  // Preserve valid IDs, including across inline style runs.
++  const paragraphIds = new Map<number, Uint8Array>();
++  if (nativeChecklist) {
++    const seen = new Set<string>();
++    for (let i = 0; i < desired.length; i++) {
++      if (desired[i]!.kind !== "todoList") continue;
++      const p = current.paragraphs[i]!;
++      const end = current.paragraphs[i+1]?.start ?? doc.text.length;
++      let pos = 0;
++      const ids = new Set<string>();
++      for (const run of doc.attributeRuns) {
++        const start = pos;
++        pos += run.length;
++        if (start >= end) break;
++        if (pos > p.start) ids.add(Buffer.from(run.paragraphStyle?.uuid ?? []).toString("hex"));
++      }
++      const key = [...ids][0] ?? "";
++      if (ids.size !== 1 || key.length !== 32 || seen.has(key) || p.kind !== "todoList" || needsFreshTodoUuid.has(i))
++        paragraphIds.set(i, uuidBytes());
++      else seen.add(key);
++    }
++  }
++
+   const changedIndexes: number[] = [];
+   for (let i = 0; i < desired.length; i += 1) {
+     if (
+-      needsFreshTodoUuid.has(i) ||
++      paragraphIds.has(i) || needsFreshTodoUuid.has(i) ||
+       needsStartRepair.has(i) ||
+       !paragraphProjectionsEqual(current.paragraphs[i]!, desired[i]!, current.paragraphs[i - 1], desired[i - 1])
+     ) {
+@@ -135,7 +159,7 @@ export function reconcileNoteFormat(doc: NoteDocument, desired: readonly FormatP
+       current.paragraphs[index]!,
+       desired[index]!,
+       current.paragraphs[index + 1]?.start,
+-      needsFreshTodoUuid.has(index),
++      needsFreshTodoUuid.has(index), paragraphIds.get(index),
+     ),
+   );
+   doc.attributeRuns = rewriteAttributeRuns(doc.attributeRuns, plans);
+@@ -160,6 +184,7 @@ interface ParagraphPlan {
+   end: number;
+   currentSpans: SpanInterval[];
+   desiredSpans: SpanInterval[];
++  paragraphId?: Uint8Array | undefined;
+   todoUuid: Uint8Array;
+   /** The paragraph's inherited todo uuid duplicates an earlier item's - its
+    * runs must take `todoUuid` even though nothing rendered differs. */
+@@ -177,6 +202,7 @@ function buildParagraphPlan(
+   desired: FormatParagraph,
+   nextStart: number | undefined,
+   forceFreshTodoUuid: boolean,
++  paragraphId?: Uint8Array,
+ ): ParagraphPlan {
+   const start = current.start;
+   // `decodeNoteFormat` retains wire offsets, so this also covers both code
+@@ -190,6 +216,7 @@ function buildParagraphPlan(
+     end,
+     currentSpans: spanIntervals(current, end),
+     desiredSpans: spanIntervals({ ...desired, start }, end),
++    paragraphId,
+     todoUuid: uuidBytes(),
+     forceFreshTodoUuid,
+   };
+@@ -309,6 +336,7 @@ function rewriteAttributeRuns(runs: readonly AttributeRun[], plans: readonly Par
+ 
+ function overlayPiece(piece: AttributeRun, plan: ParagraphPlan, pieceStart: number): void {
+   overlayParagraphStyle(piece, plan);
++  if (plan.paragraphId && piece.paragraphStyle) piece.paragraphStyle.uuid = plan.paragraphId;
+   const currentStyle = styleAt(plan.currentSpans, pieceStart);
+   const desiredStyle = styleAt(plan.desiredSpans, pieceStart);
+   if (!inlineStylesEqual(currentStyle, desiredStyle)) {
+diff --git a/src/configDir.ts b/src/configDir.ts
+--- a/src/configDir.ts
++++ b/src/configDir.ts
+@@ -7 +7 @@
+-export const CONFIG_DIR = path.join(os.homedir(), ".config", "icloud-md");
++export const CONFIG_DIR = path.join(os.homedir(), ".config", process.env.ORCHARD_LOCAL === "1" ? "orchard-list" : "icloud-md");

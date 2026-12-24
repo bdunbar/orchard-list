@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+(async () => {
+  const { createInterface } = await import("node:readline/promises");
+  const { homedir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { parseConfig } = await import("../.engine/dist/config.js");
+  const prompt = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  try {
+    const url = new URL(
+      (
+        await prompt.question(
+          "Open the owner note on iCloud.com and paste its address here: ",
+        )
+      ).trim(),
+    );
+    const route = url.pathname.match(/^\/notes\/note\/([^/]+)$/);
+    if (url.origin !== "https://www.icloud.com" || !route)
+      throw Error("Expected an iCloud note address");
+    const decoded = Buffer.from(
+      decodeURIComponent(route[1]),
+      "base64url",
+    ).toString();
+    const id = decoded.match(
+      /^Private::Notes::currentUser::([a-fA-F0-9-]+)$/,
+    )?.[1];
+    if (!id) throw Error("This tool requires an owner note link");
+    const title = await prompt.question("Exact first line of this checklist: ");
+    const config = parseConfig({ id, title });
+    const dir = join(homedir(), ".config", "orchard-list");
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(dir, "config.json"),
+      JSON.stringify(config, null, 2) + "\n",
+      { flag: "wx", mode: 0o600 },
+    );
+    console.log("Saved locally. Run ./orchard login next.");
+  } finally {
+    prompt.close();
+  }
+})().catch((e) => {
+  console.error(
+    e.code === "EEXIST"
+      ? "Configuration exists. Edit ~/.config/orchard-list/config.json directly."
+      : "Setup failed. Check the build, owner URL, title and directory permissions.",
+  );
+  process.exitCode = 1;
+});

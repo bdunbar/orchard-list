@@ -1,0 +1,11 @@
+[Unit]
+Description=Orchard List phone interface
+[Service]
+WorkingDirectory=%h/orchard-list
+ExecStart=/usr/bin/node %h/orchard-list/mobile/server.mjs
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target

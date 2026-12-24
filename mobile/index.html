@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Orchard List</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f6f5ef;
+      color: #183c30;
+      font: 18px system-ui;
+      margin: 0 auto;
+      padding: 36px 20px;
+      max-width: 540px;
+    }
+    h1 {
+      letter-spacing: -1.5px;
+      margin: 6px 0 24px;
+    }
+    small {
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #526c60;
+    }
+    input,
+    button {
+      font: inherit;
+      border-radius: 14px;
+      padding: 15px;
+      border: 1px solid #ccd4cc;
+    }
+    input {
+      width: 100%;
+      background: white;
+    }
+    button {
+      background: #14593f;
+      color: white;
+      font-weight: 600;
+      min-height: 52px;
+    }
+    button:disabled {
+      opacity: 0.6;
+    }
+    div {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 12px 0;
+    }
+    button:last-child {
+      background: transparent;
+      color: #14593f;
+    }
+    pre {
+      font: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      line-height: 1.6;
+    }
+    p {
+      font-size: 15px;
+      color: #476658;
+    }
+    details {
+      margin-top: 40px;
+      font-size: 15px;
+    }
+    summary {
+      padding: 10px 0;
+    }
+  </style>
+  <small>SHARED · APPLE NOTES</small>
+  <h1>Shopping List</h1>
+  <label for="item">Items</label>
+  <p>Type or dictate. Separate items with commas.</p>
+  <input
+    id="item"
+    placeholder="Coffee, eggs, milk"
+    maxlength="450"
+    autocomplete="off"
+  />
+  <div>
+    <button data-action="add">Add</button
+    ><button data-action="check">Check off</button
+    ><button data-action="uncheck">Uncheck</button
+    ><button data-action="list">Show list</button>
+  </div>
+  <pre role="status"></pre>
+  <details>
+    <summary>Siri setup</summary>
+    <p>
+      Use these in your private Shortcut. Keep the authorization value secret.
+    </p>
+    <button id="url">Copy URL</button>
+    <button id="auth">Copy authorization</button>
+  </details>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const fragment = location.hash.slice(1);
+    if (fragment) {
+      history.replaceState(null, "", "/");
+      if (/^[a-f0-9]{64}$/.test(fragment))
+        localStorage.setItem("key", fragment);
+    }
+    const token = localStorage.getItem("key");
+    const statusBox = $("pre");
+    statusBox.textContent = token
+      ? "Ready."
+      : "Scan your pairing code on the host.";
+    const authorization = "Bearer " + token;
+    $("#url").onclick = () =>
+      navigator.clipboard.writeText(location.origin + "/command");
+    $("#auth").onclick = () => navigator.clipboard.writeText(authorization);
+    const buttons = document.querySelectorAll("[data-action]");
+    for (const b of buttons)
+      b.onclick = async () => {
+        const op = b.dataset.action,
+          item = $("input").value.trim();
+        if (!token || (!item && op !== "list")) return;
+        buttons.forEach((x) => (x.disabled = true));
+        statusBox.textContent = "Checking iCloud…";
+        try {
+          const r = await fetch("/command", {
+            method: "POST",
+            headers: {
+              Authorization: authorization,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              command: op === "list" ? op : op + " " + item,
+            }),
+          });
+          statusBox.textContent = await r.text();
+          if (r.ok && op !== "list" && $("input").value.trim() === item)
+            $("input").value = "";
+        } catch {
+          statusBox.textContent =
+            "Check Tailscale and Apple Notes before retrying.";
+        } finally {
+          buttons.forEach((x) => (x.disabled = false));
+        }
+      };
+  </script>
+</html>

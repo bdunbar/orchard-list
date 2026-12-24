@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+case "${1:-}" in primary|secondary) ;; *) echo "Choose primary or secondary";exit 1;; esac
+dir="$HOME/.local/share/orchard-list"
+key="$dir/$1.key"
+umask 077
+mkdir -p "$dir"
+case "${2:-show}" in
+  revoke) if [[ -f "$key" ]]; then mv "$key" "$key.revoked"; fi; exit;;
+  rotate) openssl rand -hex 32 | tr -d '\n' > "$key.new"; mv "$key.new" "$key";;
+  show) if [[ ! -e "$key" ]]; then (set -C;openssl rand -hex 32 | tr -d '\n' > "$key");fi;;
+  *) exit 1;;
+esac
+domain=$(tailscale status --json | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["BackendState"]=="Running"; print(d["Self"]["DNSName"].rstrip("."))')
+[[ "$domain" == *.ts.net ]]
+echo "Private pairing for $1. Scan with Camera. Keep the QR code private."
+printf 'https://%s/#%s' "$domain" "$(cat "$key")" | qrencode -t ANSIUTF8
